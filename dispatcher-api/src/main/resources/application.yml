@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: dispatcher-lab
+  main:
+    banner-mode: off
+
+server:
+  port: ${PORT:8080}            # Cloud Run injects PORT
+  shutdown: graceful
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+dispatcher-lab:
+  allowed-origins: ${ALLOWED_ORIGINS:http://localhost:4321}
+  requests-per-minute: ${REQUESTS_PER_MINUTE:60}
+  max-body-bytes: 131072
+  trust-forwarded-for: ${TRUST_FORWARDED_FOR:false}
