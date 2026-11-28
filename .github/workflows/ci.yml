@@ -33,7 +33,7 @@ jobs:
           distribution: graalvm-community
           cache: maven
       - name: Compile native executable
-        run: mvn -B -Pnative -pl dispatcher-api -am native:compile -DskipTests
+        run: mvn -B -Pnative -pl dispatcher-api -am package -DskipTests
       - name: Smoke test
         run: |
           ./dispatcher-api/target/dispatcher-api &

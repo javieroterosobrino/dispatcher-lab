@@ -69,7 +69,7 @@ curl -s localhost:8080/api/v1/evaluate -H 'Content-Type: application/json' -d '{
 With GraalVM installed:
 
 ```bash
-mvn -Pnative -pl dispatcher-api -am native:compile -DskipTests
+mvn -Pnative -pl dispatcher-api -am package -DskipTests
 ./dispatcher-api/target/dispatcher-api
 ```
 
