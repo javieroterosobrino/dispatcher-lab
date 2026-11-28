@@ -11,6 +11,10 @@ set -euo pipefail
 
 REGION="${AWS_REGION:-eu-north-1}"
 GITHUB_REPO="javieroterosobrino/dispatcher-lab"
+# GitHub's "immutable subject" OIDC format pins owner and repository by numeric ID, so a renamed
+# or re-created repository cannot impersonate this one. See:
+#   gh api repos/$GITHUB_REPO/actions/oidc/customization/sub
+GITHUB_REPO_IMMUTABLE="javieroterosobrino@313784616/dispatcher-lab@1475413293"
 NAME="dispatcher-lab"
 DEPLOY_ROLE="${NAME}-github-deploy"
 EXEC_ROLE="${NAME}-lambda-exec"
@@ -52,7 +56,10 @@ bootstrap() {
     "Condition": {
       "StringEquals": {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:${GITHUB_REPO}:ref:refs/heads/main"
+        "token.actions.githubusercontent.com:sub": [
+          "repo:${GITHUB_REPO_IMMUTABLE}:ref:refs/heads/main",
+          "repo:${GITHUB_REPO}:ref:refs/heads/main"
+        ]
       }
     }
   }]
