@@ -31,8 +31,11 @@ FROM gcr.io/distroless/base-debian12:nonroot
 # AWS Lambda Web Adapter: turns Lambda invocations into plain HTTP requests to the app.
 COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
 COPY --from=build /src/dispatcher-api/target/dispatcher-api /app/dispatcher-api
+# The native executable links zlib dynamically and distroless/base does not ship it.
+COPY --from=build /usr/lib64/libz.so.1 /app/lib/libz.so.1
 
-ENV PORT=8080 \
+ENV LD_LIBRARY_PATH=/app/lib \
+    PORT=8080 \
     AWS_LWA_PORT=8080 \
     AWS_LWA_READINESS_CHECK_PATH=/api/v1/ping
 EXPOSE 8080
