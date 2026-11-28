@@ -5,6 +5,8 @@
 #   bash aws-setup.sh bootstrap <alert-email>   # ECR, GitHub OIDC, IAM roles, budget alert
 #   bash aws-setup.sh function                  # Lambda function + public URL (after the first image push)
 #
+# 1024 MB also doubles the CPU share: cold starts ~1.7 s instead of timing out at 512 MB.
+#
 # Nothing here stores long-lived credentials: GitHub Actions assumes the deploy role through OIDC,
 # and that role can only push to one ECR repository and update one Lambda function.
 set -euo pipefail
@@ -123,7 +125,7 @@ function_() {
     aws lambda create-function --function-name "$NAME" \
       --package-type Image --code ImageUri="$image" --architectures arm64 \
       --role "arn:aws:iam::${ACCOUNT}:role/${EXEC_ROLE}" \
-      --memory-size 512 --timeout 15 \
+      --memory-size 1024 --timeout 15 \
       --environment "{\"Variables\":{\"ALLOWED_ORIGINS\":\"${ALLOWED_ORIGINS}\",\"TRUST_FORWARDED_FOR\":\"true\",\"REQUESTS_PER_MINUTE\":\"60\"}}" \
       --description "Dispatcher Lab API (Spring Boot native)" >/dev/null
     aws lambda wait function-active-v2 --function-name "$NAME"
