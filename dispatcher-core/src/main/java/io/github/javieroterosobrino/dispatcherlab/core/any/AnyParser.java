@@ -41,13 +41,13 @@ public final class AnyParser {
 
     public static Block parse(String source) {
         if (source == null) {
-            throw new AnyParseException("Configuration is empty", 1, 1);
+            throw new AnyParseException(1, 1, "parse.empty");
         }
         AnyParser parser = new AnyParser(source);
         Block document = parser.entries(1, false);
         parser.skipTrivia();
         if (!parser.atEnd()) {
-            throw parser.error("Unexpected '" + parser.peek() + "'");
+            throw parser.error("parse.unexpected", parser.peek());
         }
         return document;
     }
@@ -58,14 +58,14 @@ public final class AnyParser {
             skipTrivia();
             if (atEnd()) {
                 if (insideBraces) {
-                    throw error("Unclosed '{' opened on line " + startLine);
+                    throw error("parse.unclosedBrace", startLine);
                 }
                 return new Block(entries, startLine);
             }
             char c = peek();
             if (c == '}') {
                 if (!insideBraces) {
-                    throw error("Unexpected '}' without matching '{'");
+                    throw error("parse.strayBrace");
                 }
                 return new Block(entries, startLine);
             }
@@ -74,17 +74,17 @@ public final class AnyParser {
                 String name = name();
                 skipTrivia();
                 if (atEnd() || peek() == '}') {
-                    throw error("Missing value for " + name);
+                    throw error("parse.missingValue", name);
                 }
                 if (peek() == '/') {
-                    throw error("Missing value for " + name + " (found another property instead)");
+                    throw error("parse.missingValueProperty", name);
                 }
                 entries.add(new Entry(name, value(), entryLine));
             } else if (src.startsWith("$include", pos)) {
                 advance("$include".length());
                 skipTrivia();
                 if (atEnd() || (peek() != '"' && peek() != '\'')) {
-                    throw error("$include must be followed by a quoted file name");
+                    throw error("parse.includeName");
                 }
                 entries.add(new Entry("$include", value(), entryLine));
             } else {
@@ -99,7 +99,7 @@ public final class AnyParser {
         return switch (c) {
             case '{' -> {
                 if (++depth > MAX_DEPTH) {
-                    throw error("Nesting deeper than " + MAX_DEPTH + " levels");
+                    throw error("parse.tooDeep", MAX_DEPTH);
                 }
                 advance(1);
                 Block block = entries(valueLine, true);
@@ -120,7 +120,7 @@ public final class AnyParser {
             advance(1);
         }
         if (pos - start == 1) {
-            throw error("Property name expected after '/'");
+            throw error("parse.propertyName");
         }
         return src.substring(start, pos);
     }
@@ -148,7 +148,7 @@ public final class AnyParser {
             }
             sb.append(c);
         }
-        throw new AnyParseException("Unterminated string", openLine, openColumn);
+        throw new AnyParseException(openLine, openColumn, "parse.unterminatedString");
     }
 
     private String word() {
@@ -158,7 +158,7 @@ public final class AnyParser {
                 // Environment variable reference such as ${DOCROOT}: braces belong to the word.
                 int close = src.indexOf('}', pos);
                 if (close < 0 || src.substring(pos, close).contains("\n")) {
-                    throw error("Unterminated variable reference");
+                    throw error("parse.unterminatedVariable");
                 }
                 advance(close - pos + 1);
                 continue;
@@ -166,7 +166,7 @@ public final class AnyParser {
             advance(1);
         }
         if (pos == start) {
-            throw error("Unexpected '" + peek() + "'");
+            throw error("parse.unexpected", peek());
         }
         return src.substring(start, pos);
     }
@@ -214,7 +214,7 @@ public final class AnyParser {
         return pos - lineStart + 1;
     }
 
-    private AnyParseException error(String message) {
-        return new AnyParseException(message, line, column());
+    private AnyParseException error(String key, Object... args) {
+        return new AnyParseException(line, column(), key, args);
     }
 }

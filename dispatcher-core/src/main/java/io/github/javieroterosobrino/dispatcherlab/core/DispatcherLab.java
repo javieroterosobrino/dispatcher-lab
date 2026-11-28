@@ -10,6 +10,7 @@ import io.github.javieroterosobrino.dispatcherlab.core.request.InvalidRequestExc
 import io.github.javieroterosobrino.dispatcherlab.core.request.RequestParser;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Entry point: parse a configuration once and evaluate several test requests against it.
@@ -23,25 +24,31 @@ public final class DispatcherLab {
     private DispatcherLab() {
     }
 
+    /** Same as {@link #evaluate(String, List, String, Locale)} with English messages. */
+    public static EvaluationReport evaluate(String configuration, List<String> requests, String farm) {
+        return evaluate(configuration, requests, farm, Locale.ENGLISH);
+    }
+
     /**
      * @param configuration Dispatcher configuration ({@code .any} syntax)
      * @param requests      test requests, one per element (see {@link RequestParser})
      * @param farm          farm to evaluate, or {@code null} for the first one
+     * @param locale        language of diagnostics and request errors (Spanish or English)
      * @throws io.github.javieroterosobrino.dispatcherlab.core.any.AnyParseException          on syntax errors
      * @throws io.github.javieroterosobrino.dispatcherlab.core.filter.FilterNotFoundException if there are no filter rules
      */
-    public static EvaluationReport evaluate(String configuration, List<String> requests, String farm) {
-        FilterConfig filter = FilterConfigReader.read(AnyParser.parse(configuration), farm);
-        List<RequestOutcome> outcomes = requests.stream().map(r -> evaluateOne(filter, r)).toList();
+    public static EvaluationReport evaluate(String configuration, List<String> requests, String farm, Locale locale) {
+        FilterConfig filter = FilterConfigReader.read(AnyParser.parse(configuration), farm, locale);
+        List<RequestOutcome> outcomes = requests.stream().map(r -> evaluateOne(filter, r, locale)).toList();
         return new EvaluationReport(filter.farm(), filter.rules().size(), filter.diagnostics(), outcomes);
     }
 
-    private static RequestOutcome evaluateOne(FilterConfig filter, String input) {
+    private static RequestOutcome evaluateOne(FilterConfig filter, String input, Locale locale) {
         try {
             DispatcherRequest request = RequestParser.parse(input);
             return new RequestOutcome(input, request, FilterEvaluator.evaluate(filter, request), null);
         } catch (InvalidRequestException e) {
-            return new RequestOutcome(input, null, null, e.getMessage());
+            return new RequestOutcome(input, null, null, e.localizedMessage(locale));
         }
     }
 

@@ -31,12 +31,12 @@ public final class RequestParser {
 
     public static DispatcherRequest parse(String input) {
         if (input == null || input.isBlank()) {
-            throw new InvalidRequestException("Request is empty");
+            throw new InvalidRequestException("request.empty");
         }
         String raw = input.strip();
         String[] tokens = raw.split("\\s+");
         if (tokens.length > 3) {
-            throw new InvalidRequestException("Expected '[METHOD] URI [PROTOCOL]' but got " + tokens.length + " tokens");
+            throw new InvalidRequestException("request.tokens", tokens.length);
         }
 
         String method = "GET";
@@ -46,14 +46,14 @@ public final class RequestParser {
         if (tokens.length >= 2) {
             String candidate = tokens[0].toUpperCase(Locale.ROOT);
             if (!METHOD.matcher(candidate).matches()) {
-                throw new InvalidRequestException("Invalid HTTP method: " + tokens[0]);
+                throw new InvalidRequestException("request.method", tokens[0]);
             }
             method = candidate;
             uriIndex = 1;
         }
         if (tokens.length == 3) {
             if (!PROTOCOL.matcher(tokens[2]).matches()) {
-                throw new InvalidRequestException("Invalid protocol: " + tokens[2]);
+                throw new InvalidRequestException("request.protocol", tokens[2]);
             }
             protocol = tokens[2].toUpperCase(Locale.ROOT);
         }
@@ -63,7 +63,7 @@ public final class RequestParser {
             uri = "/";
         }
         if (!uri.startsWith("/")) {
-            throw new InvalidRequestException("URI must start with '/' or be an absolute URL: " + tokens[uriIndex]);
+            throw new InvalidRequestException("request.uri", tokens[uriIndex]);
         }
 
         int hash = uri.indexOf('#');

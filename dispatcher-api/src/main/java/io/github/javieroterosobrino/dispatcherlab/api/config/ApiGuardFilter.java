@@ -1,5 +1,6 @@
 package io.github.javieroterosobrino.dispatcherlab.api.config;
 
+import io.github.javieroterosobrino.dispatcherlab.core.i18n.Messages;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,7 +53,7 @@ public class ApiGuardFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > properties.maxBodyBytes()) {
-            reject(response, HttpStatus.CONTENT_TOO_LARGE, "Request body exceeds " + properties.maxBodyBytes() + " bytes.");
+            reject(response, HttpStatus.CONTENT_TOO_LARGE, Messages.get(Messages.supported(request.getLocale()), "api.tooLarge", properties.maxBodyBytes()));
             return;
         }
 
@@ -65,7 +66,7 @@ public class ApiGuardFilter extends OncePerRequestFilter {
         if (window.count > properties.requestsPerMinute()) {
             long retryAfter = Math.max(1, (window.start + WINDOW_MILLIS - now) / 1000);
             response.setHeader("Retry-After", Long.toString(retryAfter));
-            reject(response, HttpStatus.TOO_MANY_REQUESTS, "Too many requests, try again in " + retryAfter + " s.");
+            reject(response, HttpStatus.TOO_MANY_REQUESTS, Messages.get(Messages.supported(request.getLocale()), "api.rateLimited", retryAfter));
             return;
         }
         chain.doFilter(request, response);
@@ -86,6 +87,7 @@ public class ApiGuardFilter extends OncePerRequestFilter {
     private static void reject(HttpServletResponse response, HttpStatus status, String detail) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
         response.getWriter().write("{\"status\":" + status.value() + ",\"title\":\"" + status.getReasonPhrase()
                 + "\",\"detail\":\"" + detail.replace("\"", "'") + "\"}");
     }
