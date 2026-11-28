@@ -25,16 +25,19 @@ COPY dispatcher-api/src dispatcher-api/src
 RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -B -Pnative -pl dispatcher-api -am package -DskipTests
 
-# ---- Runtime: distroless (glibc, no shell, non-root) ---------------------------------------
-FROM gcr.io/distroless/base-debian12:nonroot
+# ---- Runtime: distroless (glibc, no shell) ----------------------------------------------------
+# Not the ":nonroot" variant: AWS Lambda runs the container as its own unprivileged user and fails
+# with ProcessPermissionDenied when the image pins another one. Everything below is world-readable
+# and executable, so the app runs unprivileged on Lambda and with `docker run --user` elsewhere.
+FROM gcr.io/distroless/base-debian12
 
 # AWS Lambda Web Adapter: turns Lambda invocations into plain HTTP requests to the app.
-COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
-COPY --from=build /src/dispatcher-api/target/dispatcher-api /app/dispatcher-api
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 --chmod=0755 /lambda-adapter /opt/extensions/lambda-adapter
+COPY --from=build --chmod=0755 /src/dispatcher-api/target/dispatcher-api /app/dispatcher-api
 # The native executable links zlib dynamically and distroless/base does not ship it.
 # /usr/lib64 is on the LD_LIBRARY_PATH that Lambda forces (it overrides the image's value),
 # and the ENV below points plain Docker runs at the same place.
-COPY --from=build /usr/lib64/libz.so.1 /usr/lib64/libz.so.1
+COPY --from=build --chmod=0755 /usr/lib64/libz.so.1 /usr/lib64/libz.so.1
 
 ENV LD_LIBRARY_PATH=/usr/lib64 \
     PORT=8080 \
