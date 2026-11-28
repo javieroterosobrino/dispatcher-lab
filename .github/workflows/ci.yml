@@ -27,9 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # GraalVM CE for JDK 21 stopped at 21.0.2, which predates the reachability-metadata schema
+      # used by the native plugin. Build with a current GraalVM; bytecode still targets Java 21.
       - uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: graalvm-community
           cache: maven
       - name: Compile native executable
