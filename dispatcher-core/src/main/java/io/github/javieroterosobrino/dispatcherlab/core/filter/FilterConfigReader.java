@@ -6,6 +6,7 @@ import io.github.javieroterosobrino.dispatcherlab.core.any.AnyNode;
 import io.github.javieroterosobrino.dispatcherlab.core.any.AnyNode.Block;
 import io.github.javieroterosobrino.dispatcherlab.core.any.AnyNode.Entry;
 import io.github.javieroterosobrino.dispatcherlab.core.any.AnyNode.Scalar;
+import io.github.javieroterosobrino.dispatcherlab.core.i18n.Messages;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,11 +22,15 @@ import java.util.Set;
  *
  * <p>The input may be a whole {@code dispatcher.any}/farm file, a {@code /filter { ... }} block, or
  * just the rules that normally live inside it (the contents of an AEM as a Cloud Service
- * {@code filters.any}).
+ * {@code filters.any}). Diagnostics are written in the requested language.
  */
 public final class FilterConfigReader {
 
-    private FilterConfigReader() {
+    private final Locale locale;
+    private final List<Diagnostic> diagnostics = new ArrayList<>();
+
+    private FilterConfigReader(Locale locale) {
+        this.locale = locale;
     }
 
     /** A {@code /filter} block located in the document, with the farm it belongs to. */
@@ -42,38 +47,39 @@ public final class FilterConfigReader {
         return found;
     }
 
+    /** Same as {@link #read(Block, String, Locale)} with English diagnostics. */
+    public static FilterConfig read(Block document, String farm) {
+        return read(document, farm, Locale.ENGLISH);
+    }
+
     /**
      * Reads the filter of the given farm, or of the first farm when {@code farm} is {@code null}.
      *
      * @throws FilterNotFoundException if there is no usable filter section
      */
-    public static FilterConfig read(Block document, String farm) {
+    public static FilterConfig read(Block document, String farm, Locale locale) {
+        return new FilterConfigReader(locale).doRead(document, farm);
+    }
+
+    private FilterConfig doRead(Block document, String farm) {
         List<Located> all = locate(document);
         if (all.isEmpty()) {
-            boolean hasIncludes = containsInclude(document);
-            throw new FilterNotFoundException(hasIncludes
-                    ? "No /filter rules found. The configuration uses $include, which cannot be resolved here: paste the contents of the included filter file instead."
-                    : "No /filter section or filter rules found in the configuration.");
+            throw new FilterNotFoundException(containsInclude(document) ? "filter.notFoundIncludes" : "filter.notFound");
         }
 
         Located selected = all.getFirst();
         if (farm != null && !farm.isBlank()) {
             String wanted = farm.startsWith("/") ? farm : "/" + farm;
             selected = all.stream().filter(l -> wanted.equals(l.farm())).findFirst()
-                    .orElseThrow(() -> new FilterNotFoundException("Farm " + wanted + " has no /filter section."));
+                    .orElseThrow(() -> new FilterNotFoundException("filter.farmWithoutFilter", wanted));
         }
 
-        List<Diagnostic> diagnostics = new ArrayList<>();
         if (all.size() > 1) {
-            diagnostics.add(Diagnostic.info("MULTIPLE_FARMS",
-                    all.size() + " farms with a /filter section found; evaluating " + selected.farm() + ".",
-                    selected.filter().line()));
+            info("MULTIPLE_FARMS", selected.filter().line(), "diag.multipleFarms", all.size(), selected.farm());
         }
-        List<FilterRule> rules = readRules(selected.filter(), diagnostics);
+        List<FilterRule> rules = readRules(selected.filter());
         if (rules.isEmpty()) {
-            diagnostics.add(Diagnostic.warning("EMPTY_FILTER",
-                    "The filter has no usable rules, so Dispatcher lets every request through.",
-                    selected.filter().line()));
+            warning("EMPTY_FILTER", selected.filter().line(), "diag.emptyFilter");
         }
         return new FilterConfig(selected.farm(), rules, diagnostics);
     }
@@ -110,32 +116,27 @@ public final class FilterConfigReader {
         return false;
     }
 
-    private static List<FilterRule> readRules(Block filter, List<Diagnostic> diagnostics) {
+    private List<FilterRule> readRules(Block filter) {
         List<FilterRule> rules = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
         for (Entry entry : filter.entries()) {
             if ("$include".equals(entry.name())) {
-                diagnostics.add(Diagnostic.warning("UNRESOLVED_INCLUDE",
-                        "$include " + describe(entry.value()) + " cannot be resolved here; paste the included rules instead.",
-                        entry.line()));
+                warning("UNRESOLVED_INCLUDE", entry.line(), "diag.unresolvedInclude", describe(entry.value()));
                 continue;
             }
             if (entry.name() == null || !(entry.value() instanceof Block body)) {
-                diagnostics.add(Diagnostic.warning("NOT_A_RULE",
-                        "Ignored " + describe(entry.value()) + ": filter rules look like /0001 { /type \"deny\" ... }.",
-                        entry.line()));
+                warning("NOT_A_RULE", entry.line(), "diag.notARule", describe(entry.value()));
                 continue;
             }
             if (!seenIds.add(entry.name())) {
-                diagnostics.add(Diagnostic.warning("DUPLICATE_RULE_NAME",
-                        "Rule name " + entry.name() + " is used more than once.", entry.line()));
+                warning("DUPLICATE_RULE_NAME", entry.line(), "diag.duplicateRuleName", entry.name());
             }
-            readRule(entry.name(), body, entry.line(), diagnostics).ifPresent(rules::add);
+            readRule(entry.name(), body, entry.line()).ifPresent(rules::add);
         }
         return rules;
     }
 
-    private static Optional<FilterRule> readRule(String id, Block body, int line, List<Diagnostic> diagnostics) {
+    private Optional<FilterRule> readRule(String id, Block body, int line) {
         FilterRule.Type type = null;
         Map<FilterProperty, ValuePattern> conditions = new LinkedHashMap<>();
         boolean valid = true;
@@ -143,13 +144,11 @@ public final class FilterConfigReader {
         for (Entry property : body.entries()) {
             String key = property.name();
             if (key == null) {
-                diagnostics.add(Diagnostic.warning("NOT_A_PROPERTY",
-                        "Rule " + id + ": ignored anonymous value " + describe(property.value()) + ".", property.line()));
+                warning("NOT_A_PROPERTY", property.line(), "diag.notAProperty", id, describe(property.value()));
                 continue;
             }
             if (!(property.value() instanceof Scalar scalar)) {
-                diagnostics.add(Diagnostic.error("INVALID_VALUE",
-                        "Rule " + id + ": " + key + " must be a single value, not a block. Rule ignored.", property.line()));
+                error("INVALID_VALUE", property.line(), "diag.invalidValue", id, key);
                 valid = false;
                 continue;
             }
@@ -158,9 +157,7 @@ public final class FilterConfigReader {
                     case "allow" -> type = FilterRule.Type.ALLOW;
                     case "deny" -> type = FilterRule.Type.DENY;
                     default -> {
-                        diagnostics.add(Diagnostic.error("INVALID_TYPE",
-                                "Rule " + id + ": /type must be \"allow\" or \"deny\", not \"" + scalar.value() + "\". Rule ignored.",
-                                property.line()));
+                        error("INVALID_TYPE", property.line(), "diag.invalidType", id, scalar.value());
                         valid = false;
                     }
                 }
@@ -169,34 +166,26 @@ public final class FilterConfigReader {
 
             Optional<FilterProperty> filterProperty = FilterProperty.fromKey(key);
             if (filterProperty.isEmpty()) {
-                diagnostics.add(Diagnostic.warning("UNKNOWN_PROPERTY",
-                        "Rule " + id + ": unknown property " + key + " is ignored. Valid properties: /type, /glob, /method, /url, /query, /protocol, /path, /selectors, /extension, /suffix.",
-                        property.line()));
+                warning("UNKNOWN_PROPERTY", property.line(), "diag.unknownProperty", id, key);
                 continue;
             }
             if (filterProperty.get() == FilterProperty.GLOB) {
-                diagnostics.add(Diagnostic.info("DEPRECATED_GLOB",
-                        "Rule " + id + ": /glob matches the raw request line and is discouraged; prefer /method, /url, /path, /extension...",
-                        property.line()));
+                info("DEPRECATED_GLOB", property.line(), "diag.deprecatedGlob", id);
             }
             if (conditions.containsKey(filterProperty.get())) {
-                diagnostics.add(Diagnostic.warning("DUPLICATE_PROPERTY",
-                        "Rule " + id + ": " + key + " is set twice; the last value is used.", property.line()));
+                warning("DUPLICATE_PROPERTY", property.line(), "diag.duplicateProperty", id, key);
             }
             try {
                 ValuePattern pattern = scalar.isRegex() ? ValuePattern.regex(scalar.value()) : ValuePattern.glob(scalar.value());
                 conditions.put(filterProperty.get(), pattern);
             } catch (PatternSyntaxException e) {
-                diagnostics.add(Diagnostic.error("INVALID_REGEX",
-                        "Rule " + id + ": invalid regular expression '" + scalar.value() + "' (" + e.getDescription() + "). Rule ignored.",
-                        property.line()));
+                error("INVALID_REGEX", property.line(), "diag.invalidRegex", id, scalar.value(), e.getDescription());
                 valid = false;
             }
         }
 
         if (type == null && valid) {
-            diagnostics.add(Diagnostic.error("MISSING_TYPE",
-                    "Rule " + id + " has no /type \"allow\" or \"deny\". Rule ignored.", line));
+            error("MISSING_TYPE", line, "diag.missingType", id);
         }
         if (type == null || !valid) {
             return Optional.empty();
@@ -204,7 +193,19 @@ public final class FilterConfigReader {
         return Optional.of(new FilterRule(id, type, conditions, line));
     }
 
-    private static String describe(AnyNode node) {
-        return node instanceof Scalar s ? "\"" + s.value() + "\"" : "block";
+    private String describe(AnyNode node) {
+        return node instanceof Scalar s ? "\"" + s.value() + "\"" : Messages.get(locale, "word.block");
+    }
+
+    private void info(String code, int line, String key, Object... args) {
+        diagnostics.add(Diagnostic.info(code, Messages.get(locale, key, args), line));
+    }
+
+    private void warning(String code, int line, String key, Object... args) {
+        diagnostics.add(Diagnostic.warning(code, Messages.get(locale, key, args), line));
+    }
+
+    private void error(String code, int line, String key, Object... args) {
+        diagnostics.add(Diagnostic.error(code, Messages.get(locale, key, args), line));
     }
 }

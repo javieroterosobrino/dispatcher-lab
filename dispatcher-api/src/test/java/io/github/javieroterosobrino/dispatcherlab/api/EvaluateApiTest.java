@@ -55,7 +55,33 @@ class EvaluateApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Configuration syntax error"))
                 .andExpect(jsonPath("$.line").value(2))
-                .andExpect(jsonPath("$.detail", containsString("Unclosed")));
+                .andExpect(jsonPath("$.detail").value("Unclosed '{' opened on line 1"));
+    }
+
+    @Test
+    void answersInSpanishWhenAsked() throws Exception {
+        mvc.perform(post("/api/v1/evaluate").contentType(MediaType.APPLICATION_JSON)
+                        .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+                        .content("{\"config\": \"/filter {\\n /0001 { /type \\\"deny\\\" }\", \"requests\": [\"/a\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Error de sintaxis en la configuración"))
+                .andExpect(jsonPath("$.detail").value("Falta cerrar la '{' abierta en la línea 1"));
+
+        mvc.perform(post("/api/v1/evaluate").contentType(MediaType.APPLICATION_JSON)
+                        .header("Accept-Language", "es")
+                        .content("{\"config\": \"/filter { /0001 { /type \\\"maybe\\\" } }\", \"requests\": [\"GET\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.diagnostics[0].message", containsString("no \"maybe\". Regla ignorada")))
+                .andExpect(jsonPath("$.results[0].error", containsString("La URI debe empezar")));
+    }
+
+    @Test
+    void fallsBackToEnglishForOtherLanguages() throws Exception {
+        mvc.perform(post("/api/v1/evaluate").contentType(MediaType.APPLICATION_JSON)
+                        .header("Accept-Language", "de-DE")
+                        .content("{\"config\": \"/farms { }\", \"requests\": [\"/a\"]}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("No filter rules"));
     }
 
     @Test

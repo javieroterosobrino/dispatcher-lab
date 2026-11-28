@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.github.javieroterosobrino.dispatcherlab.core.i18n.Messages;
+
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -21,9 +24,10 @@ public class EvaluateController {
     @PostMapping("/evaluate")
     @Operation(summary = "Evaluate requests against a /filter configuration",
             description = "Returns, for every request, its Sling decomposition, whether Dispatcher would allow it, "
-                    + "the deciding rule (the last one that matches) and a trace of every rule.")
-    public EvaluationReport evaluate(@Valid @RequestBody EvaluateRequest body) {
-        return DispatcherLab.evaluate(body.config(), body.requests(), body.farm());
+                    + "the deciding rule (the last one that matches) and a trace of every rule. "
+                    + "Messages are in Spanish when Accept-Language asks for it, English otherwise.")
+    public EvaluationReport evaluate(@Valid @RequestBody EvaluateRequest body, Locale locale) {
+        return DispatcherLab.evaluate(body.config(), body.requests(), body.farm(), Messages.supported(locale));
     }
 
     @GetMapping("/ping")
