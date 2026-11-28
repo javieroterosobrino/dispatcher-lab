@@ -1,0 +1,86 @@
+name: Deploy to AWS Lambda
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dispatcher-core/**'
+      - 'dispatcher-api/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+# One deployment at a time; a newer push supersedes a queued one.
+concurrency:
+  group: deploy-lambda
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # OIDC: GitHub proves its identity to AWS, no long-lived keys stored anywhere
+
+env:
+  AWS_REGION: eu-north-1
+  ECR_REPOSITORY: dispatcher-lab
+  LAMBDA_FUNCTION: dispatcher-lab
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm   # native ARM64 build, matching the Lambda architecture
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push native image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Lambda only accepts single-platform image manifests: no attestation index.
+          provenance: false
+          sbom: false
+
+      - name: Update Lambda function
+        id: lambda
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}@${{ steps.build.outputs.digest }}"
+          if ! aws lambda get-function --function-name "$LAMBDA_FUNCTION" >/dev/null 2>&1; then
+            echo "::notice::Function $LAMBDA_FUNCTION does not exist yet. Image pushed: $IMAGE"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          aws lambda update-function-code --function-name "$LAMBDA_FUNCTION" --image-uri "$IMAGE" >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$LAMBDA_FUNCTION"
+          URL=$(aws lambda get-function-url-config --function-name "$LAMBDA_FUNCTION" --query FunctionUrl --output text)
+          echo "url=${URL%/}" >> "$GITHUB_OUTPUT"
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "Deployed $IMAGE to ${URL}"
+
+      - name: Smoke test
+        if: steps.lambda.outputs.exists == 'true'
+        run: |
+          URL="${{ steps.lambda.outputs.url }}"
+          curl -sf "$URL/api/v1/ping"
+          curl -sf "$URL/api/v1/evaluate" -H 'Content-Type: application/json' \
+            -d '{"config":"/filter { /0001 { /type \"deny\" /url \"*\" } }","requests":["/system/console"]}' \
+            | grep -q '"allowed":false'
+          echo "Smoke test passed against $URL"
